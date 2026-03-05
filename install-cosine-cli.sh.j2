@@ -1,0 +1,12 @@
+#!/bin/bash
+set -euo pipefail
+
+apt-get update
+apt-get install -y ca-certificates curl fzf ripgrep unzip
+
+curl -fsSL https://cosine.sh/install | bash
+
+export PATH="$HOME/.local/bin:$PATH"
+cos version
+
+echo "INSTALL SUCCESS!"
