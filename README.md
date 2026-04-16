@@ -40,7 +40,14 @@ It also runs Cosine with:
 - `--auto-accept-plans`
 - `--auto-accept`
 - `--ttft=0`
-- `--reasoning=medium`
+- `--reasoning=low`
+
+The helper script defaults Harbor to:
+
+- 1 attempt per task
+- 16 concurrent trials
+
+You can override those with `HARBOR_ATTEMPTS` and `HARBOR_CONCURRENCY`.
 
 The currently installed Cosine CLI does not support `--mode=plan` as a valid flag.
 

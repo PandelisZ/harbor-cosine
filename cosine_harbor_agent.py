@@ -19,7 +19,7 @@ class CosineCli(BaseInstalledAgent):
             kwargs.get("auth_file") or os.environ.get("COSINE_AUTH_FILE") or "~/.cosine/auth.json"
         ).expanduser()
         self._system_prompt = kwargs.get("system_prompt", "lumen")
-        self._reasoning = kwargs.get("reasoning", "medium")
+        self._reasoning = kwargs.get("reasoning", "high")
         self._workspace = kwargs.get("workspace", "os")
         self._profile = kwargs.get("profile")
 

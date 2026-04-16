@@ -1,7 +1,0 @@
-is_topmost_config = true
-
-[agent]
-extra_context = "AGENTS.md"
-
-[hooks]
-on_save = ""

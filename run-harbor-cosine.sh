@@ -16,7 +16,9 @@ fi
 
 set -- "$HARBOR_BIN" run \
     --agent-import-path cosine_harbor_agent:CosineCli \
-    --model "${HARBOR_MODEL:-gpt-5.4}"
+    --model "${HARBOR_MODEL:-gpt-5.4}" \
+    --n-attempts "${HARBOR_ATTEMPTS:-1}" \
+    --n-concurrent "${HARBOR_CONCURRENCY:-16}"
 
 if [ -n "${HARBOR_DATASET:-}" ]; then
     set -- "$@" --dataset "$HARBOR_DATASET"
