@@ -3,11 +3,18 @@ import os
 import shlex
 from pathlib import Path
 
-from harbor.agents.installed.base import BaseInstalledAgent, ExecInput
+from harbor.agents.installed.base import BaseInstalledAgent, with_prompt_template
+from harbor.environments.base import BaseEnvironment
 from harbor.models.agent.context import AgentContext
+from harbor.models.agent.name import AgentName
+from harbor.models.trial.paths import EnvironmentPaths
 
 
 class CosineCli(BaseInstalledAgent):
+    @staticmethod
+    def name() -> str:
+        return "cosine-cli"
+
     def __init__(self, model_name: str | None = None, *args, **kwargs):
         super().__init__(
             model_name=model_name or kwargs.get("default_model") or "gpt-5.4",
@@ -16,23 +23,20 @@ class CosineCli(BaseInstalledAgent):
         )
 
         self._auth_file = Path(
-            kwargs.get("auth_file") or os.environ.get("COSINE_AUTH_FILE") or "~/.cosine/auth.json"
+            kwargs.get("auth_file")
+            or os.environ.get("COSINE_AUTH_FILE")
+            or "~/.cosine/auth.json"
         ).expanduser()
         self._system_prompt = kwargs.get("system_prompt", "lumen")
         self._reasoning = kwargs.get("reasoning", "high")
         self._workspace = kwargs.get("workspace", "os")
         self._profile = kwargs.get("profile")
 
-    @staticmethod
-    def name() -> str:
-        return "cosine-cli"
-
-    @property
-    def _install_agent_template_path(self) -> Path:
-        return Path(__file__).with_name("install-cosine-cli.sh.j2")
-
     def populate_context_post_run(self, context: AgentContext) -> None:
         pass
+
+    def get_version_command(self) -> str | None:
+        return "export PATH=\"$HOME/.local/bin:$PATH\"; cos version"
 
     def _build_register_mcp_servers_command(self) -> str | None:
         if not self.mcp_servers:
@@ -63,8 +67,8 @@ class CosineCli(BaseInstalledAgent):
         config = json.dumps({"mcpServers": servers}, indent=2)
         escaped = shlex.quote(config)
         return (
-            'mkdir -p "$HOME/.cosine" '
-            f"&& printf '%s' {escaped} > \"$HOME/.cosine/mcp.json\""
+            "mkdir -p \"$HOME/.cosine\" "
+            + f"&& printf %s {escaped} > \"$HOME/.cosine/mcp.json\""
         )
 
     def _read_auth_json(self) -> str:
@@ -81,20 +85,40 @@ class CosineCli(BaseInstalledAgent):
 
         return token
 
-    def create_run_agent_commands(self, instruction: str) -> list[ExecInput]:
+    async def install(self, environment: BaseEnvironment) -> None:
+        await self.exec_as_root(
+            environment,
+            command=(
+                "set -e; apt-get update; "
+                "BASE_PKGS=\"ca-certificates curl fzf ripgrep unzip libx11-6 libxkbcommon0 libxss1 libnss3 libatk1.0-0 libcups2 libgbm1 libgtk-3-0 libxshmfence1 libxrandr2 libxi6 libxcomposite1 libxcursor1 libxdamage1 libxfixes3 libxtst6 libpangocairo-1.0-0 libatk-bridge2.0-0 libdrm2 libglib2.0-0\"; "
+                "if apt-cache show libasound2t64 >/dev/null 2>&1; then AUDIO_PKG=libasound2t64; else AUDIO_PKG=libasound2; fi; "
+                "apt-get install -y $BASE_PKGS $AUDIO_PKG"
+            ),
+            env={"DEBIAN_FRONTEND": "noninteractive"},
+        )
+        await self.exec_as_agent(
+            environment,
+            command=(
+                "curl -fsSL https://cosine.sh/install | bash -s -- nightly && "
+                "export PATH=\"$HOME/.local/bin:$PATH\" && cos version"
+            ),
+        )
+
+    @with_prompt_template
+    async def run(
+        self, instruction: str, environment: BaseEnvironment, context: AgentContext
+    ) -> None:
         env = {
             "COSINE_HARBOR_TOKEN": self._read_token(),
         }
 
-        commands: list[ExecInput] = []
-
         mcp_command = self._build_register_mcp_servers_command()
         if mcp_command:
-            commands.append(ExecInput(command=mcp_command))
+            await self.exec_as_agent(environment, command=mcp_command, env=env)
 
         command_parts = [
-            'export PATH="$HOME/.local/bin:$PATH"',
-            'cos --api-key="$COSINE_HARBOR_TOKEN" start',
+            "export PATH=\"$HOME/.local/bin:$PATH\"",
+            "cos --api-key=\"$COSINE_HARBOR_TOKEN\" start",
             f"--prompt {shlex.quote(instruction)}",
             "--auto-accept",
             "--auto-accept-plans",
@@ -119,17 +143,13 @@ class CosineCli(BaseInstalledAgent):
             command_parts.append(f"--profile {shlex.quote(str(self._profile))}")
 
         if mcp_command:
-            command_parts.append('--mcp-config "$HOME/.cosine/mcp.json"')
+            command_parts.append("--mcp-config \"$HOME/.cosine/mcp.json\"")
 
-        command_parts.append('2>&1 | stdbuf -oL tee /logs/agent/cosine-cli.txt')
+        output_path = (EnvironmentPaths.agent_dir / "cosine-cli.txt").as_posix()
+        command_parts.append(f"2>&1 </dev/null | tee {output_path}")
 
-        commands.append(
-            ExecInput(
-                command="; ".join(
-                    [command_parts[0], " ".join(command_parts[1:])]
-                ),
-                env=env,
-            )
+        await self.exec_as_agent(
+            environment,
+            command="; ".join([command_parts[0], " ".join(command_parts[1:])]),
+            env=env,
         )
-
-        return commands
